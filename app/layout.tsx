@@ -19,6 +19,9 @@ export const metadata = {
   icons: {
     icon: logo.src,
   },
+  verification: {
+   google: "_gFg8abrq5vOkLLUCvG9VtEikJ8t5Ml8k47bVeeL5cE", 
+  },
 };
 export default function RootLayout({
   children,
