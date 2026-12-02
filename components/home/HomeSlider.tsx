@@ -5,46 +5,80 @@ import Slider from "react-slick";
 import Image from "next/image";
 import Link from "next/link";
 import fetchClient from "@/lib/fetchClient";
+import {
+  getNextBannerChangeAt,
+  isBannerVisible,
+  type BannerSchedule,
+} from "@/lib/bannerSchedule";
 
 interface Banner {
+  _id?: string;
   image: string;
   title: string;
   link: string;
   alt_text?: string;
+  status: string;
+  schedule?: BannerSchedule | null;
 }
 
 const HomeSlider = () => {
-  const [banners, setBanners] = useState<Banner[]>([]);
+  const [allBanners, setAllBanners] = useState<Banner[]>([]);
+  const [now, setNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const sliderRef = useRef<any>(null);
+  const banners = allBanners.filter((banner) => isBannerVisible(banner, now));
 
   useEffect(() => {
+    let mounted = true;
+    let fetching = false;
     const fetchSliderImages = async () => {
+      if (fetching) return;
+      fetching = true;
       try {
         const res = await fetchClient.get("/banner");
         const bannersList = res?.data?.data || [];
 
-        const activeBanners = bannersList.filter(
-          (b: any) => b.status === "Active",
-        );
-
-        const formatted = activeBanners.map((b: any) => ({
-          image: b.image,
-          title: b.title,
-          link: b.link,
-          alt_text: b.alt_text,
-        }));
-
-        setBanners(formatted);
+        if (mounted) {
+          setAllBanners(Array.isArray(bannersList) ? bannersList : []);
+          setNow(Date.now());
+        }
       } catch (error) {
         console.error("Slider API Error:", error);
       } finally {
-        setLoading(false);
+        fetching = false;
+        if (mounted) setLoading(false);
       }
     };
 
     fetchSliderImages();
+    // Pick up banners created or edited while the visitor keeps the page open.
+    const refreshTimer = window.setInterval(fetchSliderImages, 60_000);
+    const refreshOnReturn = () => {
+      if (document.visibilityState === "hidden") return;
+      setNow(Date.now());
+      fetchSliderImages();
+    };
+    window.addEventListener("focus", refreshOnReturn);
+    document.addEventListener("visibilitychange", refreshOnReturn);
+
+    return () => {
+      mounted = false;
+      window.clearInterval(refreshTimer);
+      window.removeEventListener("focus", refreshOnReturn);
+      document.removeEventListener("visibilitychange", refreshOnReturn);
+    };
   }, []);
+
+  useEffect(() => {
+    const nextChangeAt = getNextBannerChangeAt(allBanners, now);
+    if (nextChangeAt === null) return;
+    // Schedule the next visibility change, including on pages already open.
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.min(Math.max(nextChangeAt - Date.now(), 1), 2_147_483_647),
+    );
+    return () => window.clearTimeout(timer);
+  }, [allBanners, now]);
 
   const settings = {
     dots: false,
@@ -79,7 +113,7 @@ const HomeSlider = () => {
           >
             <Slider ref={sliderRef} {...settings}>
               {banners.map((item, i) => (
-                <div key={i} className="w-full">
+                <div key={item._id || item.image} className="w-full">
                   <Link
                     href={item.link || "#"}
                     target="_blank"
